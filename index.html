@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>無限勇者育成 装備重視ボス</title>
+<style>
+body{background:#0f172a;color:white;text-align:center;font-family:sans-serif;margin:0;}
+.stat,.equipBox{background:#1e293b;margin:5px;padding:10px;border-radius:10px;}
+.quest{background:#1d4ed8;margin:8px;padding:15px;border-radius:10px;cursor:pointer;}
+button{padding:12px;margin:5px;border:none;border-radius:10px;background:#ef4444;color:white;}
+#log{height:150px;overflow:auto;background:#020617;margin:10px;padding:10px;text-align:left;}
+#bossBox{display:none;background:#7f1d1d;margin:10px;padding:10px;border-radius:10px;}
+#hpbar{height:15px;background:lime;}
+#timer{color:yellow;font-size:18px;}
+</style>
+</head>
+<body>
+
+<h1>無限勇者育成 装備重視ボス</h1>
+
+<div class="stat">
+Lv:<span id="lv"></span>
+EXP:<span id="exp"></span>/<span id="next"></span>
+G:<span id="gold"></span>
+ATK:<span id="atk"></span>
+</div>
+
+<h2>⚔ 装備</h2>
+<div id="equipList" class="equipBox"></div>
+
+<h2>📜 クエスト</h2>
+<div id="quests"></div>
+
+<button onclick="gacha()">ガチャ(50G)</button>
+<button onclick="gacha10()">10連ガチャ(500G)</button>
+<button onclick="saveGame()">💾 セーブ</button>
+
+<h2>👑 ボス戦</h2>
+<div id="bossBox">
+⏳ 残り:<span id="timer">10</span>秒<br>
+HP:<span id="bossHP"></span>
+<div id="hpbar"></div>
+<button onclick="attackBoss()">攻撃</button>
+</div>
+
+<div id="log"></div>
+
+<script>
+// ===== ヘルパー =====
+function safe(n){return isFinite(n)?n:0;}
+function rand(max){return Math.floor(Math.random()*max);}
+
+// ===== データ =====
+let data=JSON.parse(localStorage.getItem("game"))||{
+  lv:1,exp:0,next:10,gold:100,equips:{},lastBoss:0
+};
+
+// ===== 武器 =====
+const weapons=[
+  {name:"木の棒",atk:1},
+  {name:"鉄の剣",atk:5},
+  {name:"炎の剣",atk:15},
+  {name:"聖剣",atk:30},
+  {name:"神剣",atk:60},
+  {name:"エクスカリバー",atk:100}
+];
+function getWeapon(name){return weapons.find(w=>w.name===name)||{atk:0};}
+
+// ===== ログ =====
+const logEl=document.getElementById("log");
+function log(t){logEl.innerHTML=t+"<br>"+logEl.innerHTML;}
+
+// ===== 装備 =====
+function getTotalEquipCount(){
+  let t=0;
+  for(let k in data.equips) t+=Number(data.equips[k]?.count)||0;
+  return safe(t);
+}
+function getEquipAtk(){
+  let total=0;
+  for(let k in data.equips){
+    let w=getWeapon(k);
+    total+=w.atk*(data.equips[k]?.count||0);
+  }
+  return safe(total);
+}
+function getAtk(){return getEquipAtk();} // 攻撃力は装備のみで計算
+
+// ===== 更新 =====
+function update(){
+  document.getElementById("lv").textContent=data.lv;
+  document.getElementById("exp").textContent=data.exp;
+  document.getElementById("next").textContent=data.next;
+  document.getElementById("gold").textContent=Math.floor(data.gold);
+  document.getElementById("atk").textContent=getAtk();
+
+  let html="";
+  for(let k in data.equips){
+    let c=data.equips[k]?.count||0;
+    if(c>0) html+=`${k} ×${c}<br>`;
+  }
+  document.getElementById("equipList").innerHTML=html||"なし";
+
+  checkBoss();
+}
+
+// ===== セーブ =====
+function saveGame(){
+  localStorage.setItem("game",JSON.stringify(data));
+  log("💾 セーブしました！");
+}
+
+// ===== EXP =====
+function gain(e,g){
+  data.exp+=Math.floor(e);
+  data.gold+=Math.floor(g);
+  while(data.exp>=data.next){
+    data.exp-=data.next;
+    data.lv++;
+    data.next=Math.floor(data.next*1.15);
+    log("⬆️ レベルアップ！");
+  }
+  update();
+}
+
+// ===== ガチャ =====
+function draw(){return weapons[rand(weapons.length-1)];}
+function addEquip(w){if(!w||!w.name)return; if(!data.equips[w.name]) data.equips[w.name]={count:0}; data.equips[w.name].count++;}
+function gacha(){if(data.gold<50){log("💰不足");return;} data.gold-=50; let w=draw(); addEquip(w); log("🎲 "+w.name); update();}
+function gacha10(){if(data.gold<500){log("💰不足");return;} data.gold-=500; let text=""; for(let i=0;i<10;i++){let w=draw(); addEquip(w); text+=w.name+" ";} log("🎉10連："+text); update();}
+
+// ===== クエスト =====
+const enemies=["ゴブリン","オーク","フェンリル","ドラゴン"];
+const stories=["村人の依頼で討伐へ向かう","森の奥で魔物の気配","王様の命令","遺跡探索","救出任務"];
+function gen(){
+  let quests=document.getElementById("quests");
+  quests.innerHTML="";
+  for(let i=0;i<3;i++){
+    let qLv=Math.random()<0.8 ? Math.max(1,data.lv+rand(21)-10) : Math.max(1, Math.min(1000,data.lv+50+rand(950)));
+    let enemy=enemies[rand(enemies.length)];
+    let story=stories[rand(stories.length)];
+    let exp=Math.floor(qLv*2+getTotalEquipCount()*2);
+    let gold=Math.floor(qLv*3+getTotalEquipCount()*3);
+    let success=1-(qLv-data.lv)*0.05 + getTotalEquipCount()*0.02;
+    success=Math.max(0.05,Math.min(1,success));
+    let d=document.createElement("div");
+    d.className="quest";
+    d.innerHTML=`<b>${enemy}討伐 Lv${qLv}</b><br>${story}<br>成功率:${Math.floor(success*100)}%<br>EXP:${exp} / GOLD:${gold}`;
+    d.onclick=()=>{
+      if(Math.random()<success){gain(exp,gold); log("✅ 成功！");}else{data.gold=Math.max(0,data.gold-10); log("❌ 失敗..."); update();}
+      gen();
+    };
+    quests.appendChild(d);
+  }
+}
+
+// ===== ボス戦 =====
+let bossHP=0,bossMax=0,timer=10,timerId=null,battleStarted=false;
+const bossBox=document.getElementById("bossBox");
+const bossHPText=document.getElementById("bossHP");
+const timerEl=document.getElementById("timer");
+const hpbar=document.getElementById("hpbar");
+
+function checkBoss(){
+  if(data.lv%10===0){
+    bossMax = data.lv * 2 * 100; // HPはレベル依存
+    if(!battleStarted) bossHP=bossHP||bossMax;
+    bossBox.style.display="block";
+    bossHPText.textContent=bossHP;
+    hpbar.style.width=(bossHP/bossMax*100)+"%";
+  }
+}
+function startTimer(){
+  clearInterval(timerId); timer=10; timerEl.textContent=timer;
+  timerId=setInterval(()=>{
+    timer--; timerEl.textContent=timer;
+    if(timer<=0){clearInterval(timerId);battleStarted=false;bossBox.style.display="none";log("⏰ タイムオーバー…再戦可能！");}
+  },1000);
+}
+function attackBoss(){
+  if(!battleStarted){battleStarted=true;startTimer();}
+  bossHP-=getAtk(); // ダメージは装備依存
+  bossHP=Math.max(0,bossHP);
+  bossHPText.textContent=bossHP;
+  hpbar.style.width=(bossHP/bossMax*100)+"%";
+  log("⚔️ 攻撃！");
+  if(bossHP<=0){
+    clearInterval(timerId); battleStarted=false; bossBox.style.display="none";
+    log("🏆 ボス撃破！レアドロップ獲得: エクスカリバー");
+    addEquip(weapons.find(w=>w.name==="エクスカリバー"));
+    gain(200,300);
+    update();
+  }
+}
+
+// ===== 放置ゴールド =====
+setInterval(()=>{data.gold+=getTotalEquipCount()*5; update();},5000);
+
+// ===== 初期 =====
+update();
+gen();
+</script>
+</body>
+</html>
